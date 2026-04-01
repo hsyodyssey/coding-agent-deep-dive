@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>编程智能体内核拆解：Claude Code / Codex / OpenCode</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css" id="hljs-light">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" id="hljs-dark" disabled>
+<style>
+:root {
+  --bg: #ffffff;
+  --bg-secondary: #f6f8fa;
+  --bg-sidebar: #f9fafb;
+  --text: #1f2328;
+  --text-secondary: #656d76;
+  --text-muted: #8b949e;
+  --border: #d1d9e0;
+  --border-light: #e8ecf0;
+  --accent: #0969da;
+  --accent-light: #ddf4ff;
+  --code-bg: #f6f8fa;
+  --table-stripe: #f6f8fa;
+  --blockquote-border: #d1d9e0;
+  --blockquote-bg: #f6f8fa;
+  --shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+  --toc-active: #0969da;
+  --toc-hover: #f3f4f6;
+}
+
+[data-theme="dark"] {
+  --bg: #0d1117;
+  --bg-secondary: #161b22;
+  --bg-sidebar: #0d1117;
+  --text: #e6edf3;
+  --text-secondary: #8b949e;
+  --text-muted: #6e7681;
+  --border: #30363d;
+  --border-light: #21262d;
+  --accent: #58a6ff;
+  --accent-light: #1a3a5c;
+  --code-bg: #161b22;
+  --table-stripe: #161b22;
+  --blockquote-border: #30363d;
+  --blockquote-bg: #161b22;
+  --shadow: 0 1px 3px rgba(0,0,0,0.3);
+  --toc-active: #58a6ff;
+  --toc-hover: #161b22;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Noto Sans SC', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.7;
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Layout */
+.layout {
+  display: flex;
+  min-height: 100vh;
+}
+
+/* Sidebar */
+.sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 280px;
+  height: 100vh;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-light);
+  overflow-y: auto;
+  z-index: 100;
+  transition: transform 0.3s ease;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.sidebar::-webkit-scrollbar { width: 4px; }
+.sidebar::-webkit-scrollbar-track { background: transparent; }
+.sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.sidebar-header {
+  position: sticky;
+  top: 0;
+  background: var(--bg-sidebar);
+  padding: 20px 20px 12px;
+  border-bottom: 1px solid var(--border-light);
+  z-index: 1;
+}
+
+.sidebar-header h1 {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.sidebar-header .subtitle {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.toc {
+  padding: 8px 12px 20px;
+  list-style: none;
+}
+
+.toc-part {
+  padding: 12px 8px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.toc li a {
+  display: block;
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-radius: 6px;
+  transition: all 0.15s;
+  line-height: 1.5;
+}
+
+.toc li a:hover {
+  background: var(--toc-hover);
+  color: var(--text);
+}
+
+.toc li a.active {
+  color: var(--toc-active);
+  background: var(--accent-light);
+  font-weight: 500;
+}
+
+.toc li.toc-h3 a { padding-left: 24px; font-size: 12px; }
+
+/* Main content */
+.main {
+  margin-left: 280px;
+  flex: 1;
+  min-width: 0;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-light);
+  padding: 10px 40px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+}
+
+.topbar button {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+
+.topbar button:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+
+.menu-toggle {
+  display: none;
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 200;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.content {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 40px 40px 100px;
+}
+
+/* Typography */
+.content h1 {
+  font-size: 32px;
+  font-weight: 700;
+  margin: 48px 0 16px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--border-light);
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.content h1:first-child { margin-top: 0; }
+
+.content h2 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 40px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-light);
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.content h3 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 28px 0 8px;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.content h4 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 20px 0 6px;
+}
+
+.content p { margin: 8px 0 12px; }
+
+.content strong { font-weight: 600; }
+
+.content a {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.15s;
+}
+
+.content a:hover { border-bottom-color: var(--accent); }
+
+/* Blockquote */
+.content blockquote {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border-left: 3px solid var(--blockquote-border);
+  background: var(--blockquote-bg);
+  border-radius: 0 8px 8px 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.content blockquote p { margin: 4px 0; }
+
+/* Code */
+.content code {
+  font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+  font-size: 0.87em;
+  background: var(--code-bg);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-light);
+}
+
+.content pre {
+  margin: 12px 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border-light);
+  overflow-x: auto;
+  background: var(--code-bg);
+}
+
+.content pre code {
+  display: block;
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+
+/* Tables */
+.content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 16px;
+  font-size: 13.5px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  margin: 12px 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.table-wrap table {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.content th {
+  background: var(--bg-secondary);
+  font-weight: 600;
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.content td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border-light);
+  vertical-align: top;
+}
+
+.content tr:last-child td { border-bottom: none; }
+.content tr:nth-child(even) td { background: var(--table-stripe); }
+
+/* Lists */
+.content ul, .content ol {
+  margin: 8px 0 12px;
+  padding-left: 24px;
+}
+
+.content li { margin: 3px 0; }
+.content li p { margin: 2px 0; }
+
+/* HR */
+.content hr {
+  border: none;
+  border-top: 1px solid var(--border-light);
+  margin: 32px 0;
+}
+
+/* Mermaid */
+.mermaid {
+  margin: 16px 0;
+  text-align: center;
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  padding: 20px;
+  border: 1px solid var(--border-light);
+  overflow-x: auto;
+}
+
+/* Back to top */
+.back-to-top {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 18px;
+  cursor: pointer;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow);
+  transition: all 0.2s;
+  z-index: 50;
+}
+
+.back-to-top:hover { background: var(--bg-secondary); color: var(--text); }
+.back-to-top.visible { display: flex; }
+
+/* Progress bar */
+.progress-bar {
+  position: fixed;
+  top: 0;
+  left: 280px;
+  right: 0;
+  height: 2px;
+  background: transparent;
+  z-index: 200;
+}
+
+.progress-bar .bar {
+  height: 100%;
+  background: var(--accent);
+  width: 0%;
+  transition: width 0.1s;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .sidebar { transform: translateX(-100%); }
+  .sidebar.open { transform: translateX(0); box-shadow: 4px 0 24px rgba(0,0,0,0.1); }
+  .main { margin-left: 0; }
+  .progress-bar { left: 0; }
+  .content { padding: 24px 20px 80px; }
+  .topbar { padding: 10px 20px; }
+  .menu-toggle { display: flex; }
+}
+
+@media (max-width: 640px) {
+  .content h1 { font-size: 24px; }
+  .content h2 { font-size: 19px; }
+  .content { font-size: 14px; }
+}
+
+/* Print */
+@media print {
+  .sidebar, .topbar, .menu-toggle, .back-to-top, .progress-bar { display: none !important; }
+  .main { margin-left: 0; }
+  .content { max-width: 100%; padding: 0; }
+}
+
+/* Loading */
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.loading::after {
+  content: '';
+  width: 20px;
+  height: 20px;
+  margin-left: 12px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Overlay for mobile sidebar */
+.overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.4);
+  z-index: 90;
+}
+
+.sidebar.open ~ .overlay { display: block; }
+</style>
+</head>
+<body>
+<div class="progress-bar"><div class="bar" id="progressBar"></div></div>
+
+<div class="layout">
+  <nav class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <h1>Coding Agent Deep Dive</h1>
+      <div class="subtitle">Claude Code · Codex · OpenCode</div>
+    </div>
+    <ul class="toc" id="toc"></ul>
+  </nav>
+
+  <div class="overlay" id="overlay"></div>
+
+  <main class="main">
+    <div class="topbar">
+      <button onclick="toggleTheme()" id="themeBtn">🌙 暗色</button>
+      <button onclick="window.print()">🖨️ 打印</button>
+    </div>
+    <div class="content" id="content">
+      <div class="loading">加载中</div>
+    </div>
+  </main>
+</div>
+
+<button class="back-to-top" id="backToTop" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button>
+<button class="menu-toggle" id="menuToggle" onclick="toggleSidebar()">☰</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.1/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/typescript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/rust.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+mermaid.initialize({ startOnLoad: false, theme: 'neutral', securityLevel: 'loose' });
+
+const renderer = new marked.Renderer();
+let headings = [];
+
+renderer.heading = function({ tokens, depth }) {
+  const text = this.parser.parseInline(tokens);
+  const raw = tokens.map(t => t.raw || t.text || '').join('');
+  const id = raw.toLowerCase().replace(/[^\w\u4e00-\u9fff]+/g, '-').replace(/^-|-$/g, '');
+  headings.push({ id, text, depth });
+  return `<h${depth} id="${id}">${text}</h${depth}>`;
+};
+
+renderer.table = function({ header, rows }) {
+  let h = '<tr>' + header.map(c =>
+    `<th${c.align ? ` style="text-align:${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</th>`
+  ).join('') + '</tr>';
+  let b = rows.map(row =>
+    '<tr>' + row.map(c =>
+      `<td${c.align ? ` style="text-align:${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</td>`
+    ).join('') + '</tr>'
+  ).join('');
+  return `<div class="table-wrap"><table><thead>${h}</thead><tbody>${b}</tbody></table></div>`;
+};
+
+renderer.code = function({ text, lang }) {
+  if (lang === 'mermaid') {
+    return `<div class="mermaid">${text}</div>`;
+  }
+  const hl = lang && hljs.getLanguage(lang)
+    ? hljs.highlight(text, { language: lang }).value
+    : hljs.highlightAuto(text).value;
+  return `<pre><code class="hljs language-${lang || ''}">${hl}</code></pre>`;
+};
+
+marked.setOptions({ renderer, gfm: true, breaks: false });
+
+async function loadContent() {
+  let md;
+  try {
+    const res = await fetch('coding_agent_deep_dive.md');
+    if (!res.ok) throw new Error();
+    md = await res.text();
+  } catch {
+    md = `# 无法加载文档\n\n请确保 \`coding_agent_deep_dive.md\` 与 \`index.html\` 在同一目录下，并通过 HTTP 服务器访问（如 \`npx serve\` 或 \`python3 -m http.server\`）。\n\n本地文件系统直接打开 HTML 时，浏览器安全策略会阻止 fetch 请求。`;
+  }
+
+  headings = [];
+  const html = marked.parse(md);
+  document.getElementById('content').innerHTML = html;
+
+  buildToc();
+
+  await mermaid.run({ querySelector: '.mermaid' }).catch(() => {});
+
+  if (location.hash) {
+    const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (target) target.scrollIntoView();
+  }
+}
+
+function buildToc() {
+  const toc = document.getElementById('toc');
+  let currentPart = '';
+
+  const items = headings
+    .filter(h => h.depth >= 1 && h.depth <= 3)
+    .map(h => {
+      let partLabel = '';
+      if (h.depth === 1 && h.text.includes('第一部分')) {
+        partLabel = '<li class="toc-part">第一部分</li>';
+      } else if (h.depth === 1 && h.text.includes('第二部分')) {
+        partLabel = '<li class="toc-part">第二部分</li>';
+      } else if (h.text.includes('附录')) {
+        partLabel = '<li class="toc-part">附录</li>';
+      }
+
+      const cls = h.depth === 3 ? ' class="toc-h3"' : '';
+      const label = h.text.replace(/<[^>]*>/g, '');
+      const short = label.length > 36 ? label.slice(0, 34) + '…' : label;
+      return `${partLabel}<li${cls}><a href="#${h.id}" title="${label}">${short}</a></li>`;
+    }).join('');
+
+  toc.innerHTML = items;
+}
+
+// Theme
+function toggleTheme() {
+  const body = document.body;
+  const isDark = body.getAttribute('data-theme') === 'dark';
+  body.setAttribute('data-theme', isDark ? 'light' : 'dark');
+  document.getElementById('hljs-light').disabled = !isDark;
+  document.getElementById('hljs-dark').disabled = isDark;
+  document.getElementById('themeBtn').textContent = isDark ? '🌙 暗色' : '☀️ 亮色';
+  localStorage.setItem('theme', isDark ? 'light' : 'dark');
+
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: isDark ? 'neutral' : 'dark',
+    securityLevel: 'loose'
+  });
+  mermaid.run({ querySelector: '.mermaid' }).catch(() => {});
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('theme');
+  const prefer = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const theme = saved || prefer;
+  if (theme === 'dark') {
+    document.body.setAttribute('data-theme', 'dark');
+    document.getElementById('hljs-light').disabled = true;
+    document.getElementById('hljs-dark').disabled = false;
+    document.getElementById('themeBtn').textContent = '☀️ 亮色';
+  }
+}
+
+// Sidebar toggle (mobile)
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+}
+
+document.getElementById('overlay')?.addEventListener('click', () => {
+  document.getElementById('sidebar').classList.remove('open');
+});
+
+// Scroll tracking
+let ticking = false;
+window.addEventListener('scroll', () => {
+  if (!ticking) {
+    requestAnimationFrame(() => {
+      const scrollY = window.scrollY;
+      const docH = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = docH > 0 ? (scrollY / docH) * 100 : 0;
+      document.getElementById('progressBar').style.width = pct + '%';
+
+      const btn = document.getElementById('backToTop');
+      btn.classList.toggle('visible', scrollY > 400);
+
+      // Active TOC
+      const links = document.querySelectorAll('.toc a');
+      let current = '';
+      document.querySelectorAll('h1[id], h2[id], h3[id]').forEach(h => {
+        if (h.getBoundingClientRect().top < 120) current = h.id;
+      });
+      links.forEach(a => {
+        a.classList.toggle('active', a.getAttribute('href') === '#' + current);
+      });
+
+      ticking = false;
+    });
+    ticking = true;
+  }
+});
+
+// TOC click close sidebar on mobile
+document.getElementById('toc').addEventListener('click', (e) => {
+  if (e.target.tagName === 'A' && window.innerWidth <= 1024) {
+    document.getElementById('sidebar').classList.remove('open');
+  }
+});
+
+initTheme();
+loadContent();
+</script>
+</body>
+</html>
